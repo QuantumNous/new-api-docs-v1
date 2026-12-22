@@ -24,6 +24,7 @@ export const detail: PluginDetail = {
       key: 'seconds',
       kind: 'number',
       unit: 'second',
+      maxSeconds: 300,
       description: { en: 'Duration', zh: '时长' },
     },
   ],

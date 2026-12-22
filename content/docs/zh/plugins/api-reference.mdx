@@ -33,6 +33,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 | `auth`                          | string / object      | `none`、`api_key`、`vertex_oauth` 或规范定义的认证对象              |
 | `channelTypes`                  | number[]             | 可适配的旧渠道类型；第三方插件通常使用类型 61 的 key 绑定           |
 | `scope` | 对象 | 请求处理插件申请处理的模型和渠道类型 |
+| `earlyNativeError` | boolean | 仅任务插件可用，默认 `false`。启用后可由 `native.error` 定制独占原生任务路由的 401 和 403 响应体 |
+| `relay` | RelayRoute[] | 提供商插件的转发路由，可用 `default_enabled` 指定渠道初始开关 |
 | `routes`                        | NativeRoute[]        | 插件自有原生路由                                                    |
 | `protocols`                     | ProtocolClaim[]      | 宿主协议声明                                                        |
 | `usageSchema` / `usageExamples` | object / array       | 默认用量字段与示例                                                  |
@@ -51,6 +53,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 ### 提供商插件路由
 
 要将 OpenAI Responses 请求转给 Anthropic Messages 上游，请在 `incoming_path` 为 `/v1/responses` 的路由上使用 `openai_responses_to_claude_messages` 转换器。上游使用标准 Messages 接口时，`upstream_path` 填 `/v1/messages`。
+
+`meta.relay[].default_enabled` 默认为 `true`。设为 `false` 后，管理员需要在渠道上启用该路由。`/v1/models` 和 `/v1/dashboard/billing/credit_grants` 始终启用，不能设为 `false`。仅插件路由接受该字段。
 
 ## 本地化文本
 
@@ -112,6 +116,8 @@ description: {
 | `baseUrl` / 认证字段      | 当前使用的渠道信息                 |
 
 查询侧没有 `requestBody`。保存的字段名是 `data`，不存在 `raw` 别名。解析钩子省略 `state` 时保留原状态；显式返回它才更新。请求和状态输入应视为只读，不依赖模块全局变量保存任务数据。
+
+提交驱动和解码器从 `ctx.requestHeaders` 读取客户端请求头。宿主会移除 `Authorization`、`Proxy-Authorization`、`Cookie`、`Api-Key`、`X-Api-Key`、`X-Goog-Api-Key` 和 `Mj-Api-Secret`。轮询上下文没有客户端请求头。
 
 ### 钩子参数与返回值
 
@@ -199,6 +205,21 @@ routes: [
 
 `originTaskIds` 使用公开任务 ID，宿主检查所有权与渠道一致性后，将包含内部上游 ID 的 `originTasks` 注入 driver；不会把它交给对外呈现器。
 
+### 只读 GET 路由
+
+在类型 61 渠道上，任务插件和提供商插件可声明 `{ method: "GET", type: "read", path, source, render }`。只有提供商部分的插件也能声明这种路由。每条路由独占其 GET 路径，不能声明 `decode`、`taskIdParam`、`models` 或 `retainResult`。宿主验证令牌、执行限流，不创建任务、不预扣额度、不写消费日志。
+
+- `source: "models"` 调用 `render(ctx, models)`。每项包含调用者可见的模型 `id` 和是否支持聊天的 `supportsChat`。列表已排序、去重，不能声明 `build`。
+- `source: "upstream"` 必须声明 `build`。`build(ctx)` 返回 `{ path }`，路径以单个斜杠开头。宿主向渠道的 HTTPS 地址发起 GET，不跟随重定向。`render(ctx, { status, body })` 接收最大 1 MiB 的成功 JSON 响应，所有尝试和钩子共用 15 秒。
+
+`matchParam` 将路径参数与 `channelConfig` 中同名的顶层普通字符串精确匹配。钩子只能读取 `method`、`path`、`params`、`query` 和 `body: { kind: "none" }`，无法访问请求头、凭据或 `utils.fetch`。返回 JSON 或不带 `__headers` 的响应包装对象。详见[只读路由示例](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.md#native-reads)。
+
+### 批量查询与错误响应
+
+- `dynamic` 路由可声明 `missing: "collect"`。一次最多查询 100 个 ID。呈现器按请求顺序收到可读取的任务，保留重复项。`ctx.missedTaskIds` 按首次出现的顺序列出缺失的公开 ID，每个 ID 只出现一次。全部命中时该列表为 `[]`。省略该选项时没有此字段。独占路径允许空结果。共享路径至少要找到一个任务，且同一插件必须能处理全部可读取任务，否则返回 404，不回退到提交。
+- `submit` 路由可声明 `upstreamError: "structured"`，必须导出 `native.error`。上游最终返回非 2xx 时，`error.upstream` 包含 `status`，可能还有通过校验的 `retryAfter` 和 `code`。只有不超过 64 KiB 的 400 或 422 JSON 响应才可能提供受限的错误码。插件收不到原始错误响应体，本地错误也不含 `upstream`。提交仍然失败并退款。
+- `meta.earlyNativeError: true` 要求导出 `native.error`。仅独占的 `submit`、`query`、`dynamic` 路由可在准备请求前定制令牌验证失败的响应体。此时 `ctx.body` 为 `null`，参数、查询和请求头为空。排队和执行共限 250 毫秒，须返回不超过 64 KiB 的非空普通 JSON 对象，禁止响应包装字段。HTTP 状态保持 401 或 403。超时、异常或无效结果会使用宿主的 `new_api_error`。
+
 ### 结果保留
 
 `routes[].retainResult` 是 submit/dynamic 路由可选的布尔字段，默认 `true`，query 路由禁止声明。只有所有成功提交都会立即完成的接口才应设置 `false`。即时终态结果不保存 `task.data`，后续原生查询、Responses/Video 查询及产物列表和内容接口均找不到该任务；任务记录仍保留用于计费与日志。提交呈现器仍能读取完整内存数据，完成用量钩子也在丢弃数据前执行。
@@ -236,6 +257,8 @@ Video render 必须返回 JSON 对象；宿主覆盖标准 ID、模型、状态�
 ## 用量钩子
 
 可选导出 `extractUsage`、`extractUsageOnSubmit` 和 `extractUsageOnComplete`，分别从请求、提交结果或完成结果中提取用量。返回用量事实，不返回价格或额度；所选 schema 声明的字段必须符合对应校验规则。
+
+`usageSchema` 和 `usageProfiles[].schema` 中仅 `type: "number"`、`unit: "second"` 的字段可设置 `maxSeconds`。默认上限为 3600 秒，显式值必须是 1 到 5,529,600 之间的整数，含两端。示例、价格校验、预扣和结算共用该字段的上限。插件还须按每次请求的实际条件限制用量。旧版 API v1 宿主会拒绝此字段。
 
 `usageProfiles` 为所列模型提供完整 schema 和示例，替代默认定义，不合并或继承。运行时先匹配最终上游模型；若上游名称没有 profile（例如被映射为厂商端点 ID），回退到客户端模型的 profile；两者均不匹配时使用插件默认定义。更新 profile 不会自动迁移已保存的计费表达式。配置说明见[用量与计费](/zh/docs/plugins/billing)。
 
@@ -276,6 +299,14 @@ SSE 模式不会直接透传上游事件给客户端。插件解释事件语义�
 `json-clone@1` 提供同步的 `utils.json.clone(value)`，用于创建可修改的独立 JSON 快照。其他工具包括时间、UUID、Base64、HMAC、JWT 和 Volc 签名工具；完整签名见类型声明。`requiredCapabilities` 必须声明准确版本，未知或不支持的能力会在加载时拒绝。
 
 `utils.json.clone` 接受编码后不超过 4 MiB 的 JSON，根节点以下最多 32 层，节点总数最多 32,768 个。允许使用 `utils.fetch` 的钩子每次执行最多发起 4 次请求，单次限时 15 秒，总计 30 秒。单个响应体最多 4 MiB，合计最多 8 MiB。失败或中断前已读取的字节也计入总量。
+
+### 每个插件的并发限制
+
+| 环境变量 | 控制项 | 设为 `0` 或未设置时 |
+| --- | --- | --- |
+| `PLUGIN_CONCURRENCY` | 同时执行的 JavaScript 钩子数 | 将 `GOMAXPROCS` 限制在 8 到 32 之间 |
+| `PLUGIN_MAX_PARKED` | 等待 `utils.fetch` 或 `utils.mediaText` 时可让出执行槽的调用数 | 64 与实际并发数的 4 倍中取较大值 |
+| `PLUGIN_IDLE_POOL_SIZE` | 保留的空闲运行时数量 | 等于实际并发数 |
 
 ## 管理与诊断接口
 

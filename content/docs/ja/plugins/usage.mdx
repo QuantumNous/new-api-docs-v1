@@ -92,6 +92,8 @@ curl 'https://your-newapi.example/v1/tasks/<public-task-id>/artifacts/<artifact-
 
 `retainResult: false` を宣言する即時完了ルートでは作成応答の結果を保存します。その後の結果照会や成果物取得は利用できませんが、課金とタスクログは残ります。
 
+読み取り専用ルート（`type: "read"`）でモデル一覧や上流のリソースを取得するときは、本文のない GET を使い、ゲートウェイの Bearer トークンを送ります。ルートが `authHeader: "api-key"` を宣言していれば、同じトークンを `api-key` ヘッダーだけで送ることもできます。利用モデルを制限したトークンで `source: "upstream"` にアクセスすると 403 が返ります。
+
 ## OpenAI Image 互換インターフェース
 
 `openai_image` を宣言するプラグインは対応モデルの画像生成と編集を処理できます。どちらも現在のリクエスト内で結果を待ち、画像プロトコルでポーリングするためのタスクハンドルは返しません。Responses の `stream` / `sync` / `background` モードも宣言しません。生成は JSON、編集は JSON または multipart を使い、具体的なフィールドはプラグインによって決まります。

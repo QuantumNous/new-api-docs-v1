@@ -206,6 +206,8 @@ Root 可以在已安装插件详情的「沙盒」（Sandbox）中选择钩子�
 
 - **批量查询**：声明 `fetchMode: "batch"` 并实现批量构造和解析钩子；每项结果必须带对应任务 ID。
 - **原生接口**：通过 `meta.routes` 和 `native` 解码器、呈现器实现厂商风格的入口。
+- **只读接口**可使用 `type: "read"` 和 `source: "models"` 或 `"upstream"`。实现 `render`，只有读取上游资源时才实现 `build`。
+- **原生任务路由**可在 `dynamic` 查询中用 `missing: "collect"` 处理缺失 ID。在 `submit` 路由启用 `upstreamError: "structured"` 或在插件上启用 `earlyNativeError` 时，必须实现 `native.error`。
 - **宿主协议**：声明 `meta.protocols`，为 Image、Video 或 Responses 实现协议钩子。
 - **产物**：成对实现 `listArtifacts` 和 `buildContentRequest`。
 - **提交即完成或上游 SSE**：按能力声明实现即时终态、SSE 快照或增量事件钩子。

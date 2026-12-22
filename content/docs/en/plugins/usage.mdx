@@ -92,6 +92,8 @@ The gateway serves declared vendor paths and copies under `/{key}`, for both bui
 
 For an immediate-completion route declaring `retainResult: false`, save the result from the create response. Later result queries and artifact endpoints are unavailable, while billing and task logs remain.
 
+Use a GET without a body for a read-only route (`type: "read"`) that lists models or retrieves an upstream resource. Send the gateway Bearer token. If the route declares `authHeader: "api-key"`, you can also send the same token in the `api-key` header alone. A token restricted to specific models receives 403 on `source: "upstream"`.
+
 ## OpenAI Image compatible interface
 
 Plugins declaring `openai_image` can handle generation and editing for supported models. Both operations wait for results within the current request. They do not return a task handle for polling through the image protocol or declare the Responses `stream` / `sync` / `background` modes. Generation accepts JSON; editing accepts JSON or multipart, with fields determined by the plugin.

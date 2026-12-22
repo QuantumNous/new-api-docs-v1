@@ -32,6 +32,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 | `auth`                          | string / object      | `none`、`api_key`、`vertex_oauth` または仕様で定義された認証オブジェクト              |
 | `channelTypes`                  | number[]             | 適応可能な古いチャネルタイプ；サードパーティプラグインは通常、タイプ61のキーバインディングを使用           |
 | `scope` | オブジェクト | リクエスト処理プラグインが対象とするモデルとチャネルタイプ |
+| `earlyNativeError` | boolean | タスクプラグイン専用。既定値は `false`。専用のネイティブタスクルートで 401 と 403 のレスポンス本文を `native.error` で整形できます |
+| `relay` | RelayRoute[] | プロバイダーの転送ルート。`default_enabled` でルートごとの初期状態を指定できます |
 | `routes`                        | NativeRoute[]        | プラグイン独自のネイティブルート                                                    |
 | `protocols`                     | ProtocolClaim[]      | ホストプロトコル宣言                                                              |
 | `usageSchema` / `usageExamples` | object / array       | デフォルトの使用量フィールドと例                                                  |
@@ -50,6 +52,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 ### プロバイダープラグインのルート
 
 OpenAI Responses のリクエストを Anthropic Messages の上流に送るには、`incoming_path` が `/v1/responses` のルートで `converter` に `openai_responses_to_claude_messages` を指定します。上流が標準の Messages API を使う場合、`upstream_path` は `/v1/messages` です。
+
+`meta.relay[].default_enabled` の既定値は `true` です。`false` にすると、管理者がチャネルで有効にした場合にのみそのルートを使用します。管理用の `/v1/models` と `/v1/dashboard/billing/credit_grants` は常に有効で、`false` は指定できません。この設定を使えるのはプラグインのルートだけです。
 
 ## ローカライズされたテキスト
 
@@ -111,6 +115,8 @@ description: {
 | `baseUrl` / 認証フィールド      | 現在使用中のチャネル情報                 |
 
 クエリ側には `requestBody` がありません。保存されるフィールド名は `data` であり、`raw` エイリアスは存在しません。解析フックが `state` を省略した場合、元の状態が保持されます。明示的に返された場合にのみ更新されます。リクエストとステータス入力は読み取り専用と見なすべきであり、モジュールグローバル変数にタスクデータを保存することに依存すべきではありません。
+
+送信ドライバーとデコーダーは `ctx.requestHeaders` からクライアントのヘッダーを読み取ります。ホストは `Authorization`、`Proxy-Authorization`、`Cookie`、`Api-Key`、`X-Api-Key`、`X-Goog-Api-Key`、`Mj-Api-Secret` を除外します。ポーリング時にはクライアントのヘッダーはありません。
 
 ### フック引数と戻り値
 
@@ -198,6 +204,21 @@ routes: [
 
 `originTaskIds`は公開タスクIDを使用します。ホストは所有権とチャネルの一貫性をチェックした後、内部アップストリームIDを含む `originTasks` をドライバーに注入します。これは外部レンダラーには渡されません。
 
+### 読み取り専用の GET ルート
+
+タイプ 61 のチャネルでは、タスクプラグインとプロバイダープラグインが `{ method: "GET", type: "read", path, source, render }` を宣言できます。タスク機能を持たないプロバイダーも対象です。GET パスはそのルートが専有し、`decode`、`taskIdParam`、`models`、`retainResult` は指定できません。ホストはトークンを検証し、レート制限を適用します。タスクの作成、利用枠の仮確保、消費ログの記録は行いません。
+
+- `source: "models"` は `render(ctx, models)` に、呼び出し元が利用できるモデルを重複のないソート済みリストで渡します。各要素は `id` と `supportsChat` を持ちます。`build` は指定できません。
+- `source: "upstream"` には `build` が必要です。`build(ctx)` はスラッシュ 1 つで始まるパスを `{ path }` として返します。ホストはチャネルの HTTPS アドレスに GET を送り、リダイレクトを追いません。`render(ctx, { status, body })` は最大 1 MiB の成功時の JSON 応答を受け取ります。すべての試行とフックを合わせて制限時間は 15 秒です。
+
+`matchParam` はパスパラメーターを `channelConfig` の同名のトップレベルの通常の文字列と完全一致で照合します。フックが受け取るのは `method`、`path`、`params`、`query`、`body: { kind: "none" }` だけです。ヘッダー、認証情報、`utils.fetch` は利用できません。JSON または `__headers` を含まない応答ラッパーを返します。[読み取りルートの例](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.md#native-reads)も参照してください。
+
+### 一括照会とエラー応答
+
+- `dynamic` ルートで `missing: "collect"` を宣言すると、最大 100 件の ID を照会できます。レンダラーは取得できたタスクを重複も含めてリクエスト順に受け取ります。`ctx.missedTaskIds` は取得できなかった公開 ID を初出順に 1 回ずつ並べ、全件取得時は `[]` になります。オプションを省略するとこのフィールドはありません。専用パスでは空の結果も扱えます。共有パスでは 1 件以上が見つかり、取得可能なすべてのタスクを同じプラグインで処理できる必要があります。条件を満たさない場合は新規送信を試みず 404 を返します。
+- `native.error` をエクスポートする場合、`submit` ルートで `upstreamError: "structured"` を宣言できます。上流の最終応答が 2xx 以外の場合、`error.upstream` には `status` と、検証済みの `retryAfter` や `code` が含まれることがあります。許可されたエラーコードを取得できるのは、64 KiB 以下の 400 または 422 の JSON 応答だけです。元のエラー本文は渡しません。ローカルエラーには `upstream` がありません。送信は失敗し、仮確保した利用枠は返還されます。
+- `meta.earlyNativeError: true` には `native.error` が必要です。リクエスト準備前のトークンエラーを整形できるのは、専用の `submit`、`query`、`dynamic` ルートだけです。この時点で `ctx.body` は `null`、パラメーター、クエリ、ヘッダーは空です。待ち時間と実行時間の合計は 250 ミリ秒以内です。応答ラッパーのフィールドを含まない、空でない通常の JSON オブジェクトを 64 KiB 以内で返します。HTTP ステータスは 401 または 403 のままです。タイムアウト、例外、不正な結果の場合はホストの `new_api_error` を使います。
+
 ### 結果の保持
 
 `routes[].retainResult` は submit/dynamic ルートの任意の真偽値で、既定値は `true` です。query ルートには指定できません。成功する送信がすべて即時完了する場合のみ `false` にします。即時終端結果では `task.data` を永続化せず、その後のネイティブ照会、Responses/Video 取得、成果物一覧・コンテンツ取得ではタスクが見つかりません。課金とログ用のタスク記録は残り、送信プレゼンターはメモリ内の完全なデータを受け取ります。完了時の使用量フックもデータ破棄前に実行されます。
@@ -235,6 +256,8 @@ Responsesは、オブジェクト形式で `supports` を明示的に宣言す�
 ## 使用量フック
 
 オプションで `extractUsage`、`extractUsageOnSubmit`、および `extractUsageOnComplete` をエクスポートできます。これらはそれぞれ、リクエスト、送信結果、または完了結果から使用量を抽出します。使用量の事実を返し、価格やクォータは返しません。選択されたスキーマで宣言されたフィールドは、その検証規則を満たす必要があります。
+
+`usageSchema` と `usageProfiles[].schema` で `maxSeconds` を指定できるのは、`type: "number"` かつ `unit: "second"` のフィールドだけです。既定の上限は 3600 秒で、指定する場合は 1 以上 5,529,600 以下の整数を使います。使用例、価格の検証、利用枠の仮確保、精算に同じ上限が適用されます。プラグインはリクエストごとの上限も検証する必要があります。旧バージョンの API v1 ホストはこのフィールドを拒否します。
 
 `usageProfiles` はモデルごとの完全なスキーマと例を提供し、既定値とのマージや継承は行いません。実行時は最終的な上流モデルを優先します。その名前に profile がない場合（ベンダーのエンドポイント ID にマッピングされた場合など）はクライアント側モデルに、さらにプラグインの既定値にフォールバックします。保存済み価格は自動移行されません。詳しくは[使用量と課金](/ja/docs/plugins/billing)を参照してください。
 
@@ -275,6 +298,14 @@ SSEモードは、アップストリームイベントをクライアントに�
 `json-clone@1` は、変更可能な独立したJSONスナップショットを作成するための同期的な `utils.json.clone(value)` を提供します。その他のツールには、時間、UUID、Base64、HMAC、JWT、およびVolc署名ツールが含まれます。完全なシグネチャは型宣言を参照してください。`requiredCapabilities` は正確なバージョンを宣言する必要があります。不明またはサポートされていない機能は、ロード時に拒否されます。
 
 `utils.json.clone` が受け取れる JSON はエンコード後 4 MiB まで、ルートからの深さは 32、ノード数は 32,768 までです。`utils.fetch` を利用できるフックでは、1 回の実行につき最大 4 回リクエストできます。制限時間は 1 回 15 秒、合計 30 秒です。応答本文は 1 件 4 MiB、合計 8 MiB までで、失敗や中断までに読み取ったバイトも合計に含みます。
+
+### プラグインごとの同時実行制限
+
+| 環境変数 | 上限 | 未設定または `0` の場合 |
+| --- | --- | --- |
+| `PLUGIN_CONCURRENCY` | 同時に実行する JavaScript フック数 | `GOMAXPROCS` を 8〜32 の範囲に制限した値 |
+| `PLUGIN_MAX_PARKED` | `utils.fetch` または `utils.mediaText` の待機中に実行枠を解放できる呼び出し数 | 64 と実際の同時実行上限の 4 倍のうち大きい方 |
+| `PLUGIN_IDLE_POOL_SIZE` | 保持するアイドル状態のランタイム数 | 実際の同時実行上限と同じ値 |
 
 ## 管理および診断インターフェース
 

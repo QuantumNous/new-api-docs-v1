@@ -19,6 +19,12 @@ Channels are bound to plugins via `setting.task_plugin_key`. The plugin must be 
 
 Plugin management is performed by Root; administrators binding plugin channels require `task_plugin:bind` permission and corresponding channel management permissions.
 
+### Switching provider routes on a channel
+
+When a plugin declares `meta.relay`, you can switch individual routes on or off in the channel form. Channel selection, relay, channel tests and Responses WebSocket checks skip a disabled route. Other routes on that path can still serve their models. The model list and balance management routes stay on.
+
+`plugin_routes` stores only overrides of the plugin defaults. Each key is the `incoming_path` followed, for a model-specific route, by `|` and its comma-separated models in declaration order. After an upgrade, saving the channel clears switches that no longer match a route.
+
 ## Connecting to another New API gateway
 
 When the upstream is also New API, select **New API (Type 60)**, enter the upstream gateway URL and its API key, and bind plugins supporting the `new_api` upstream kind. Both gateways must have the same plugin installed and enabled, with versions supporting the required contract. A plugin cannot bind to this channel unless `meta.upstreams` declares `new_api`.

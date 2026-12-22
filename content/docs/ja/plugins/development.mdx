@@ -205,6 +205,8 @@ Rootは、インストール済みのプラグイン詳細の「サンドボッ�
 
 - **バッチクエリ**：`fetchMode: "batch"` を宣言し、バッチ構築および解析フックを実装します。各結果には対応するタスクIDを含める必要があります。
 - **ネイティブインターフェース**：`meta.routes` と `native` デコーダー、レンダラーを介してベンダー固有のエントリポイントを実装します。
+- **読み取り専用 API** では `type: "read"` と、`source: "models"` または `"upstream"` を使います。どちらにも `render` を実装し、上流のリソースを取得する場合に限り `build` を実装します。
+- **ネイティブタスクルート** では `dynamic` の照会で `missing: "collect"` を指定して未取得の ID を扱えます。`submit` ルートで `upstreamError: "structured"` を指定する場合、またはプラグインで `earlyNativeError` を有効にする場合は、`native.error` をエクスポートします。
 - **ホストプロトコル**：`meta.protocols` を宣言し、Image、Video、Responses のプロトコルフックを実装します。
 - **成果物**：`listArtifacts` と `buildContentRequest` をペアで実装します。
 - **即時完了またはアップストリームSSE**：機能宣言に従って、即時最終状態、SSEスナップショット、または増分イベントフックを実装します。

@@ -93,6 +93,8 @@ curl 'https://your-newapi.example/v1/tasks/<public-task-id>/artifacts/<artifact-
 
 对于声明 `retainResult: false` 的即时完成路由，请保存创建响应中的结果；后续结果查询和产物接口不可用，计费与任务日志仍会保留。
 
+只读路由（`type: "read"`）使用不带请求体的 GET，可查询可用模型或上游资源。使用网关的 Bearer 令牌。若插件声明 `authHeader: "api-key"`，也可单独通过 `api-key` 请求头发送同一令牌。限定模型的令牌访问 `source: "upstream"` 会收到 403。
+
 ## OpenAI Image 兼容接口
 
 声明 `openai_image` 的插件可接管支持模型的图片生成与编辑。两种操作都在当前请求中等待结果，不返回供图片协议轮询的任务句柄，也不声明 Responses 的 `stream` / `sync` / `background` 模式。生成使用 JSON；编辑可使用 JSON 或 multipart，具体字段由插件决定。

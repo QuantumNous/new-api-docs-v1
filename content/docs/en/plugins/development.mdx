@@ -206,6 +206,8 @@ Sandbox calls only run the selected synchronous function and do not execute the 
 
 - **Batch Query**: Declare `fetchMode: "batch"` and implement batch construction and parsing hooks; each result must include the corresponding task ID.
 - **Native Interface**: Implement vendor-specific entry points via `meta.routes` and `native` decoders and renderers.
+- **Read-only endpoints** use `type: "read"` and either `source: "models"` or `"upstream"`. Implement `render` for both and `build` only for an upstream resource.
+- **Native task routes** can collect missing IDs on `dynamic` queries with `missing: "collect"`. Export `native.error` when using `upstreamError: "structured"` on a `submit` route or enabling `earlyNativeError` on the plugin.
 - **Host Protocol**: Declare `meta.protocols` and implement protocol hooks for Image, Video, or Responses.
 - **Artifacts**: Implement `listArtifacts` and `buildContentRequest` in pairs.
 - **Submit-and-Complete or Upstream SSE**: Implement immediate final states, SSE snapshots, or incremental event hooks according to capability declarations.

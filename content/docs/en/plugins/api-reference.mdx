@@ -32,6 +32,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 | `auth`                          | string / object      | `none`, `api_key`, `vertex_oauth` or authentication object defined by specification |
 | `channelTypes`                  | number[]             | Adaptable legacy channel types; third-party plugins typically use key binding for type 61 |
 | `scope` | object | Models and channel types a request processing plugin asks to handle |
+| `earlyNativeError` | boolean | Task plugins only. Defaults to `false`. Lets `native.error` format 401 and 403 bodies on exclusive native task routes |
+| `relay` | RelayRoute[] | Provider routes with an optional `default_enabled` setting for each route |
 | `routes`                        | NativeRoute[]        | Plugin's own native routes                                                  |
 | `protocols`                     | ProtocolClaim[]      | Host protocol declarations                                                  |
 | `usageSchema` / `usageExamples` | object / array       | Default usage fields and examples                                           |
@@ -50,6 +52,8 @@ A hook on another host may receive `ctx.client` (the recognized application) and
 ### Provider routes
 
 On a provider route with `incoming_path` set to `/v1/responses`, set `converter` to `openai_responses_to_claude_messages` to send an OpenAI Responses request to an Anthropic Messages upstream. For a standard Messages endpoint, set `upstream_path` to `/v1/messages`.
+
+`meta.relay[].default_enabled` defaults to `true`. Set it to `false` to enable a route only when an administrator turns it on for a channel. The management routes `/v1/models` and `/v1/dashboard/billing/credit_grants` are always on and reject `false`. Only plugin routes accept this setting.
 
 ## Localized Text
 
@@ -111,6 +115,8 @@ During polling, upstream HTTP status also participates in host determination: 40
 | `baseUrl` / Auth fields   | Currently used channel information          |
 
 The query side does not have `requestBody`. The saved field name is `data`, there is no `raw` alias. If the parsing hook omits `state`, the original state is retained; it is only updated if explicitly returned. Request and state inputs should be treated as read-only and not rely on module global variables to save task data.
+
+Submission drivers and decoders read client headers from `ctx.requestHeaders`. The host removes `Authorization`, `Proxy-Authorization`, `Cookie`, `Api-Key`, `X-Api-Key`, `X-Goog-Api-Key` and `Mj-Api-Secret`. Polling contexts have no client headers.
 
 ### Hook arguments and results
 
@@ -198,6 +204,21 @@ Routes intersecting `/v1/tasks`, `/assets`, or reserved console paths fail compi
 
 `originTaskIds` uses public task IDs. After the host checks ownership and channel consistency, `originTasks` containing internal upstream IDs are injected into the driver; they are not passed to external renderers.
 
+### Read-only GET routes
+
+On type-61 channels, task and provider plugins can declare `{ method: "GET", type: "read", path, source, render }`. Providers can do so without a task part. Each route owns its GET path exclusively and rejects `decode`, `taskIdParam`, `models` and `retainResult`. The host checks the token and rate limit. A read creates no task, quota reservation or consumption log.
+
+- `source: "models"` calls `render(ctx, models)` with a sorted, deduplicated list of visible model IDs. Each entry has `id` and `supportsChat`. Omit `build`.
+- `source: "upstream"` requires `build`. Return `{ path }` from `build(ctx)` with a path starting with a single slash. The host sends a GET to the channel's HTTPS address without following redirects. `render(ctx, { status, body })` receives up to 1 MiB of successful JSON. All attempts and hooks share a 15-second deadline.
+
+`matchParam` matches a path parameter exactly against a plain top-level string of the same name in `channelConfig`. Hooks receive only `method`, `path`, `params`, `query` and `body: { kind: "none" }`. They have no access to headers, credentials or `utils.fetch`. Return JSON or a reply wrapper without `__headers`. See the [native read examples](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.md#native-reads).
+
+### Batch queries and error responses
+
+- A `dynamic` route can declare `missing: "collect"` for queries of up to 100 IDs. The renderer receives retrievable tasks in request order, including duplicates. `ctx.missedTaskIds` lists missing public IDs once each in first-seen order, or `[]` on a full match. Without the option the field is absent. A dedicated path allows an empty result. A shared path requires at least one match and a single plugin that can handle all retrievable tasks. Otherwise the host returns 404 without attempting a submission.
+- A `submit` route can declare `upstreamError: "structured"` if the plugin exports `native.error`. On a final non-2xx response, `error.upstream` contains `status` and may include validated `retryAfter` and `code` values. Only 400 and 422 JSON responses up to 64 KiB qualify for a restricted error code. The raw error body stays private. Local errors omit `upstream`. The submission still fails and the reservation is refunded.
+- `meta.earlyNativeError: true` requires `native.error`. Only exclusive `submit`, `query` and `dynamic` routes can format token errors before request preparation. At that point `ctx.body` is `null` and the parameters, query and headers are empty. Queueing and execution share 250 ms. Return a nonempty plain JSON object up to 64 KiB without reply wrapper fields. The HTTP status stays 401 or 403. A timeout, exception or invalid result falls back to the host's `new_api_error`.
+
 ### Result retention
 
 `routes[].retainResult` is an optional boolean for submit/dynamic routes, defaults to `true`, and is prohibited on query routes. Set it to `false` only when every successful submission completes immediately. An immediate terminal result does not persist `task.data`; native queries, Responses/Video retrieval, and artifact listing/content subsequently cannot find the task. The task record remains for billing and logs. The submit presenter still receives the full in-memory data, and completion usage hooks run before that data is discarded.
@@ -235,6 +256,8 @@ For `openai_image`, the selected channel applies parameter overrides to JSON or 
 ## Usage Hooks
 
 Optional exports `extractUsage`, `extractUsageOnSubmit`, and `extractUsageOnComplete` extract usage from requests, submission results, or completion results, respectively. Return usage facts, never prices or quotas. Facts declared by the selected schema must satisfy its validation rules.
+
+Only fields with `type: "number"` and `unit: "second"` in `usageSchema` or `usageProfiles[].schema` may declare `maxSeconds`. The default ceiling is 3600 seconds. An explicit limit must be an integer from 1 to 5,529,600 inclusive. The same limit applies to examples, price validation, reservation and settlement. Plugins must also enforce the limit for each individual request. Older API v1 hosts reject this field.
 
 `usageProfiles` supplies complete schemas and examples for its models, replacing defaults without merging or inheritance. Runtime selection first matches the final upstream model. If that name has no profile (for example, it is mapped to a vendor endpoint ID), it falls back to the client-facing model, then to the plugin defaults. Saved prices are not automatically migrated. See [Usage and Billing](/en/docs/plugins/billing).
 
@@ -275,6 +298,14 @@ SSE mode does not directly pass upstream events to the client. The plugin interp
 `json-clone@1` provides a synchronous `utils.json.clone(value)` for creating mutable, independent JSON snapshots. Other utilities include time, UUID, Base64, HMAC, JWT, and Volc signature tools; see type declarations for full signatures. `requiredCapabilities` must declare the exact version; unknown or unsupported capabilities will be rejected at load time.
 
 `utils.json.clone` accepts up to 4 MiB of encoded JSON, 32 levels below the root and 32,768 nodes. Where a hook permits `utils.fetch`, each call to the hook allows up to four fetches, 15 seconds per fetch and 30 seconds in total. Response bodies may use up to 4 MiB each and 8 MiB in total. Bytes read from failed or interrupted responses count toward the total.
+
+### Per-plugin concurrency limits
+
+| Environment variable | Limit | When unset or `0` |
+| --- | --- | --- |
+| `PLUGIN_CONCURRENCY` | Concurrent JavaScript hook calls | `GOMAXPROCS` clamped to 8–32 |
+| `PLUGIN_MAX_PARKED` | Calls that can release a slot while waiting for `utils.fetch` or `utils.mediaText` | The larger of 64 and four times the effective concurrency |
+| `PLUGIN_IDLE_POOL_SIZE` | Idle runtimes retained | The effective concurrency |
 
 ## Management and Diagnostic Interfaces
 

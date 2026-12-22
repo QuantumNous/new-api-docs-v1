@@ -21,6 +21,8 @@ View "Usage Fields" in the plugin details on the [Plugin Marketplace](/en/plugin
 | Boolean | `type: "boolean"`                                               | Whether conditions like audio are enabled    |
 | Enum    | `enum: [...]`                                                   | Resolution, quality tier, or task type       |
 
+Each duration field has its own limit. A plugin can change the default of 3600 seconds with `maxSeconds`. For example, Bailian Flash bills up to 300 seconds of processed audio. Filetrans reserves 43,200 seconds per selected track and bills the combined speech time across those tracks. A silent recording counts as zero seconds.
+
 The `count` field can use `unitLabel` to display unit names like "sheets" or "songs"; it does not change the field key, unit type, or billing logic. Field descriptions and enum display names also do not change the original values referenced by expressions.
 
 ## Configuring Prices for Models

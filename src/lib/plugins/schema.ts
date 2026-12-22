@@ -12,6 +12,7 @@ const usageField = z.discriminatedUnion('kind', [
     key: z.string(),
     kind: z.literal('number'),
     unit: z.enum(['second', 'count', 'token', 'credit']),
+    maxSeconds: z.number().int().min(1).max(5_529_600).optional(),
     unitLabel: localizedText.optional(),
     description,
   }),

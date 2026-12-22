@@ -19,6 +19,12 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 插件管理由 Root 操作；管理员绑定插件渠道需要 `task_plugin:bind` 权限及相应渠道管理权限。
 
+### 按渠道开关提供商路由
+
+绑定声明了 `meta.relay` 的插件后，可在渠道表单中逐条开关路由。关闭后，渠道选择、转发、渠道测试和 Responses WebSocket 检查都会跳过这条路由。同一路径上匹配其他模型的路由仍可用。模型列表和余额管理路由始终启用。
+
+`plugin_routes` 只保存与插件默认值不同的开关。键名为 `incoming_path`，有模型限制时在后面加 `|` 和按声明顺序用逗号连接的模型名。升级插件后，下次保存渠道时会清除已经匹配不到路由的开关。
+
 ## 接入另一个 New API 网关
 
 当上游也是 New API 时，选择 **New API（类型 60）**，填写上游网关地址及其 API 密钥，并绑定支持 `new_api` 上游的插件。两端都需要安装、启用同一插件，且版本支持所需契约；未声明 `meta.upstreams` 中的 `new_api` 的插件不能绑定此渠道。
