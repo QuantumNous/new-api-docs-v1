@@ -1,0 +1,48 @@
+---
+title: FunASR live captions
+description: Stream audio through New API to a local FunASR server and correct live captions one segment at a time.
+---
+
+Test `/v1/realtime?model=funasr-2pass` with a sample recording. The client uses a New API token. The gateway authenticates the request and routes it to a local speech recognizer. This example supports transcription only. It does not provide chat or speech synthesis.
+
+## Start the local services
+
+Use Python 3.11 or later, FFmpeg and a New API test instance with test credit. Open each Bash terminal in the same directory and Python environment. All three services must share a loopback interface. Separate containers cannot reach one another at `127.0.0.1`. Keep both local service ports private.
+
+Follow [Terminal A in the FunASR example](https://github.com/modelscope/FunASR/tree/main/runtime/python/websocket#local-two-pass-example) to start the two-pass server. Leave it running after you see `WS server started`. Open another terminal, enter a new secret dedicated to the channel and start the relay.
+
+```bash
+python -m pip install "websockets>=15"
+read -rs -p 'Channel secret: ' FUNASR_RELAY_KEY && export FUNASR_RELAY_KEY
+python FunASR/runtime/python/websocket/new_api_realtime.py --channel-port 21095 --funasr-port 10095
+```
+
+## Configure the New API channel
+
+| Field | Value |
+| --- | --- |
+| Type | OpenAI |
+| Base URL | `http://127.0.0.1:21095` without `/v1` |
+| Key | The `FUNASR_RELAY_KEY` you entered when starting the relay |
+| Model | `funasr-2pass` |
+
+Enable the channel for the test user's group, configure pricing for the model and issue a test token with access to it. Keep the channel secret out of the client.
+
+## Test the gateway
+
+In another terminal, enter the **New API user token**. The gateway port defaults to 3000. For a different port, add `--gateway-port PORT` to the last command. A chat test does not exercise this WebSocket route.
+
+```bash
+ffmpeg -i FunASR/runtime/funasr_api/asr_example.wav -ac 1 -ar 24000 -c:a pcm_s16le demo-24k.wav
+read -rs -p 'New API user token: ' NEW_API_KEY && export NEW_API_KEY
+python FunASR/runtime/python/websocket/new_api_realtime.py --wav demo-24k.wav
+```
+
+Look for partial captions followed by a corrected sentence such as “欢迎大家来体验达摩院推出的语音识别模型。” After disconnecting, compare the user balance change, token quota change and request log. In a test on v1.0.0-rc.53, the balance deduction exceeded the logged usage. Use an isolated test instance.
+
+## Display captions
+
+- Append each `conversation.item.input_audio_transcription.delta` to the draft for its `item_id`. On `conversation.item.input_audio_transcription.completed`, replace that draft with `transcript`. An empty transcript clears the draft.
+- A recording can contain several segments. Wait for `funasr.transcription.done` before marking it complete. Treat an earlier disconnect as incomplete.
+- `funasr.timestamp` on the completed event contains millisecond offsets within the segment. This example does not separate speakers automatically. Two segments with `funasr.spk_name` set to `unknown` may have different speakers.
+- The example handles one recording of up to 10 minutes per connection. Use 24 kHz mono PCM16LE and keep gaps between inputs under 30 seconds.
