@@ -12,6 +12,8 @@ The official plugin repository is [QuantumNous/new-api-plugins](https://github.c
 ```text
 new-api-plugins/
 ├── plugins/tasks/example/
+│   ├── README.md
+│   ├── README.zh-CN.md
 │   ├── icon.svg                 # Optional, icon.png can also be used
 │   └── 1.0.0/
 │       ├── plugin.js
@@ -22,6 +24,8 @@ new-api-plugins/
 ```
 
 The directory key and version must match the compiled `meta.key` and `meta.version` respectively. Market icons are stored next to the version directory by plugin key and referenced by the index's `iconFile`; do not embed image data into JavaScript source code.
+
+The official repository keeps `README.md` and `README.zh-CN.md` in the plugin directory. A version-specific guide takes precedence. For a community plugin, place `README.md` and `CHANGELOG.md` beside `plugin.js` in the tagged commit. Declare translations in the English guide’s front matter. Cover channel setup, models, endpoints, billing and limits. Omit embedded images and HTML. The marketplace checks both files. See the [usage guide format](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.md#usage-guide-readme).
 
 **Published version directories are immutable.** When modifying a plugin, add a new version directory, do not overwrite the old `plugin.js`, and do not alter immutable historical versions to backfill logs.
 

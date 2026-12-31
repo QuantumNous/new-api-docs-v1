@@ -45,15 +45,25 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 ### Request processing
 
-In `meta.scope`, `models` accepts up to 100 distinct names of 1 to 128 characters and `channelTypes` up to 64 distinct positive new-api channel type numbers. Supply at least one model or channel type. An empty or omitted list leaves that dimension unrestricted.
+`meta.scope.models` accepts up to 100 distinct rules of 1–128 characters each. Combine exact names and Go regular expressions prefixed with `re:`, for example `["gpt-4o", "re:^claude-"]`. A bare `gpt-*` is literal. The host checks the full client model name and the name without trailing `@` modifiers. Each instance runs once even if both match. An empty or invalid expression prevents loading. `channelTypes` accepts up to 64 distinct positive integers. Supply at least one model rule or channel type. An omitted or empty list leaves that dimension unrestricted.
 
 A hook on another host may receive `ctx.client` (the recognized application) and `ctx.session` (an object with `id` and `turn`). New API leaves both fields unset.
+
+The embedded content moderation, request filter and redaction plugins default to reply checks off. Live HTTP requests skip a disabled check without a `reply` step or `unchecked` entry. Other active checks still run. A dry run with sample reply text still calls the hook and shows the text passing through.
 
 ### Provider routes
 
 On a provider route with `incoming_path` set to `/v1/responses`, set `converter` to `openai_responses_to_claude_messages` to send an OpenAI Responses request to an Anthropic Messages upstream. For a standard Messages endpoint, set `upstream_path` to `/v1/messages`.
 
 `meta.relay[].default_enabled` defaults to `true`. Set it to `false` to enable a route only when an administrator turns it on for a channel. The management routes `/v1/models` and `/v1/dashboard/billing/credit_grants` are always on and reject `false`. Only plugin routes accept this setting.
+
+Routes that convert requests always run their declared conversion, even with body pass-through or automatic Chat-to-Responses upgrades enabled. `convertRequest` can return `{ error: { status: 400, message: '...' } }` with a status from 400 to 499 (default 400). The host rejects the request locally without contacting upstream, retrying another channel, disabling the channel, or billing the request. A 401 from a response or stream converter triggers the upstream credential rejection flow. If `Content-Type` is absent, an SSE field or comment on the first nonempty line identifies an event stream.
+
+### Provider login and refresh
+
+Only `login` and `refresh` can call `utils.verifyOIDCIdToken(idToken, { issuer, clientId, nonce, accessToken })`. You can omit `nonce` and `accessToken`. The host verifies the ID token using discovery metadata and JWKS, then returns verified claims or throws a sanitized error. Both `issuer` and the discovered `jwks_uri` must use HTTPS on the channel’s Base URL host or a host listed in `meta.allowedHosts`. The host verifies TLS and never follows redirects. Even a cache hit costs one `utils.fetch` call and counts toward the 30-second network budget.
+
+A successful login or refresh can return `refreshNotBefore` in Unix seconds. This delays proactive refresh for unexpired credentials. Expiry and an upstream 401 still trigger immediate refresh. Return `{ relogin: true }` to require another login. An optional non-null `credential` replaces the stored data and clears old headers, query parameters and timestamps while retaining the account ID and label.
 
 ## Localized Text
 

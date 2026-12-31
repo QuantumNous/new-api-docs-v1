@@ -46,15 +46,25 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 ### 请求处理插件
 
-`meta.scope.models` 最多包含 100 个不同的模型名，每个名称长 1 到 128 个字符。`channelTypes` 最多包含 64 个不同的正整数，表示 new-api 渠道类型。至少填写一个模型名或渠道类型。某个列表省略或为空时，该项不限。
+`meta.scope.models` 最多接受 100 条互不重复的模型规则，每条 1 到 128 个字符。精确名称和带 `re:` 前缀的 Go 正则表达式可以混用，例如 `["gpt-4o", "re:^claude-"]`。`gpt-*` 是字面名称。宿主同时匹配客户端提交的完整模型名和去掉末尾 `@` 修饰符的名称，命中两次也只执行一次。空表达式或无效表达式会导致插件加载失败。`channelTypes` 最多接受 64 个不同的正整数。两项中至少填一项，省略或留空的那一项不限。
 
 其他宿主可以通过 `ctx.client` 传入识别到的客户端名称，通过 `ctx.session` 传入会话的 `id` 和轮次 `turn`。New API 不设置这两个字段。
+
+内置的内容审核、请求过滤和请求脱敏默认关闭回复检查。关闭时，实际 HTTP 请求跳过该实例的 `reply`，不记回复步骤或 `unchecked`。其他已启用的检查照常执行。管理端试跑传入示例回复时仍会调用该钩子并显示放行。
 
 ### 提供商插件路由
 
 要将 OpenAI Responses 请求转给 Anthropic Messages 上游，请在 `incoming_path` 为 `/v1/responses` 的路由上使用 `openai_responses_to_claude_messages` 转换器。上游使用标准 Messages 接口时，`upstream_path` 填 `/v1/messages`。
 
 `meta.relay[].default_enabled` 默认为 `true`。设为 `false` 后，管理员需要在渠道上启用该路由。`/v1/models` 和 `/v1/dashboard/billing/credit_grants` 始终启用，不能设为 `false`。仅插件路由接受该字段。
+
+声明请求转换的路由始终执行指定的转换，忽略全局或渠道的请求体透传设置，以及全局的 Chat 自动升级到 Responses 设置。`convertRequest` 可以返回 `{ error: { status: 400, message: '...' } }`。状态码限 400 到 499，默认 400。宿主在本地拒绝请求，不向上游发送、不换渠道、不禁用渠道，也不扣费。响应或流式事件转换返回 401 时，则按上游拒绝凭据处理。上游未提供 `Content-Type` 时，宿主也能根据首个非空行的 SSE 字段或注释识别事件流。
+
+### 提供商登录与刷新
+
+只有 `login` 和 `refresh` 可以调用 `utils.verifyOIDCIdToken(idToken, { issuer, clientId, nonce, accessToken })`。后两个参数可选。宿主通过发现文档和 JWKS 验证 ID 令牌，成功后返回已验证的声明，失败时抛出脱敏错误。`issuer` 和发现的 `jwks_uri` 都必须使用 HTTPS，主机须为渠道 Base URL 的主机或列入 `meta.allowedHosts`。宿主验证 TLS，不跟随重定向。即使命中缓存，每次验证也占用一次 `utils.fetch` 调用额度，耗时计入 30 秒网络预算。
+
+登录完成或刷新成功时可返回 `refreshNotBefore`（Unix 秒）。未过期的凭据在此时间前不主动刷新。凭据已过期或上游返回 401 时仍会立即尝试刷新。返回 `{ relogin: true }` 要求重新登录。同时返回不为 `null` 的 `credential` 可以替换已存数据并清除旧请求头、查询参数与时间字段，同时保留账户标识和标签。
 
 ## 本地化文本
 

@@ -11,6 +11,8 @@ Plugins are single-file, synchronous ECMAScript modules. The host sends the requ
 
 The current Plugin API v1 is still evolving. The [type declarations](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.d.ts) and [JSON Schema](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.schema.json) serve as the contract basis and are validated against the target host version.
 
+Use existing host features such as `baseUrl`, `allowedHosts`, `channelConfig`, `session` and `credential` when extending a plugin. To verify an OIDC ID token during login or refresh, use `utils.verifyOIDCIdToken` as described in the [API reference](/en/docs/plugins/api-reference). It needs no capability declaration.
+
 ## Minimal Complete Example
 
 Save the following code as `plugin.js`. It demonstrates a task plugin named `demo-task`: submitting to `/jobs`, reading the returned `id`, and then querying the status via `/jobs/{id}`.

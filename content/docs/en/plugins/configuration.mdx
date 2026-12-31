@@ -80,6 +80,8 @@ Shared models do not imply identical usage fields or prices. You should check th
 
 If a request processing plugin declares `meta.scope`, add an instance in the request plugin settings and confirm its scope. The instance runs where both the approved scope and the plugin's current scope match. New matching models and channels are included automatically. A narrower scope applies on the next request. Confirm a wider scope to include the additional requests. Removing the declaration stops that instance. If the scope names channel types, `ingress` runs after channel selection. Task completion reports use the instances recorded at submission, provided they are still enabled and export `report`.
 
+Manual model filters also support `re:`, for example `re:^claude-`. Check existing filters beginning with `re:` before upgrading. Use `re:^re:demo$` for a model literally named `re:demo`. Previously confirmed plugin scopes keep their literal meaning until an administrator confirms the new expression. Upgrade the host before installing a plugin that uses expressions.
+
 ## Post-Configuration Verification
 
 Using an API key with access to that group and model, initiate a small-scale test according to the [Usage Guide](/en/docs/plugins/usage) to confirm that task creation, status queries, and artifact retrieval all meet expectations, then check the model and usage in the task logs.

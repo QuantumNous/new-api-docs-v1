@@ -12,6 +12,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 ```text
 new-api-plugins/
 ├── plugins/tasks/example/
+│   ├── README.md
+│   ├── README.zh-CN.md
 │   ├── icon.svg                 # オプション、icon.pngも使用可能
 │   └── 1.0.0/
 │       ├── plugin.js
@@ -22,6 +24,8 @@ new-api-plugins/
 ```
 
 ディレクトリのキー、バージョンは、それぞれコンパイル後の `meta.key` および `meta.version` と一致する必要があります。マーケットアイコンはプラグインキーに従ってバージョンディレクトリの横に配置され、インデックスの `iconFile` によって参照されます。画像データをJavaScriptソースコードに埋め込まないでください。
+
+公式リポジトリではプラグインごとに `README.md` と `README.zh-CN.md` を用意します。バージョン別のガイドがある場合はそちらを優先します。コミュニティプラグインでは、タグを付けるコミットで `plugin.js` と同じ場所に `README.md` と `CHANGELOG.md` を置きます。翻訳は英語版のフロントマターに記載します。ガイドではチャネル設定、モデル、エンドポイント、料金、制限を説明し、画像や HTML は埋め込まないでください。マーケットプレイスは両方のファイルを検証します。[利用ガイドの形式](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.md#usage-guide-readme)も参照してください。
 
 **すでにリリースされたバージョンディレクトリは不変です。** プラグインを変更する際は、新しいバージョンディレクトリを追加し、古い `plugin.js` を上書きせず、またログを追記するために不変の履歴バージョンを変更しないでください。
 

@@ -12,6 +12,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 ```text
 new-api-plugins/
 ├── plugins/tasks/example/
+│   ├── README.md
+│   ├── README.zh-CN.md
 │   ├── icon.svg                 # 可选，也可使用 icon.png
 │   └── 1.0.0/
 │       ├── plugin.js
@@ -22,6 +24,8 @@ new-api-plugins/
 ```
 
 目录 key、version 必须分别匹配编译后 `meta.key` 和 `meta.version`。市场图标按插件 key 存放在版本目录旁，由索引的 `iconFile` 引用；不要将图片数据塞进 JavaScript 源码。
+
+官方仓库在每个插件的目录中维护 `README.md` 和 `README.zh-CN.md`。版本目录里的同名指南优先。社区插件在版本标签对应的提交中，把 `README.md` 和 `CHANGELOG.md` 放在 `plugin.js` 旁边。英文指南在文件头声明可用的翻译。请写明渠道设置、模型、调用接口、计费和限制，不要嵌入图片或 HTML。市场会检查这两份文件。详见[使用指南格式](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.md#usage-guide-readme)。
 
 **已经发布的版本目录不可变。** 修改插件时新增版本目录，不覆盖旧 `plugin.js`，也不为补写日志而改动不可变的历史版本。
 

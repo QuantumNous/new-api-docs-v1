@@ -11,6 +11,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 当前插件 API v1 仍在演进。以[类型声明](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.d.ts)和 [JSON Schema](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.schema.json)为契约依据，并在目标宿主版本中验证。
 
+扩展插件时，优先使用宿主已有的 `baseUrl`、`allowedHosts`、`channelConfig`、`session` 和 `credential`。登录与刷新时需要验证 OIDC ID 令牌，可使用 [API 参考](/zh/docs/plugins/api-reference) 中的 `utils.verifyOIDCIdToken`，无需新增能力声明。
+
 ## 最小完整示例
 
 将下面的代码保存为 `plugin.js`。它演示一个名为 `demo-task` 的任务插件：提交到 `/jobs`，读取返回的 `id`，再通过 `/jobs/{id}` 查询状态。

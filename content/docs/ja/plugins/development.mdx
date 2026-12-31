@@ -11,6 +11,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 現在のプラグイン API v1 はまだ進化中です。[型宣言](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.d.ts)と [JSON Schema](https://github.com/QuantumNous/new-api-plugins/blob/main/docs/plugin-api/v1.schema.json)を契約の根拠とし、対象のホストバージョンで検証されます。
 
+プラグインを拡張するときは、ホストの既存の `baseUrl`、`allowedHosts`、`channelConfig`、`session`、`credential` を優先してください。ログインや更新時に OIDC ID トークンを検証するには、[API リファレンス](/ja/docs/plugins/api-reference)の `utils.verifyOIDCIdToken` を使用できます。機能の追加宣言は不要です。
+
 ## 最小限の完全な例
 
 以下のコードを `plugin.js` として保存してください。これは `demo-task` という名前のタスクプラグインを示しています。`/jobs` に送信し、返された `id` を読み取り、`/jobs/{id}` を介してステータスを照会します。
