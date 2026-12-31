@@ -1,0 +1,48 @@
+---
+title: FunASR のリアルタイム字幕
+description: New API 経由でローカルの FunASR に音声を送り、字幕をリアルタイムで表示して区間ごとに補正します。
+---
+
+サンプル音声で `/v1/realtime?model=funasr-2pass` の動作を確認します。クライアントは New API のトークンを使い、ゲートウェイが認証後にローカルの音声認識サーバーへ音声を転送します。この例は文字起こし専用で、チャットや音声合成には対応していません。
+
+## ローカルサービスを起動する
+
+Python 3.11 以降、FFmpeg、テスト用の残高がある New API インスタンスを用意します。各 Bash 端末で同じディレクトリと Python 環境を使います。3 つのサービスは同じループバックインターフェースを共有する必要があります。別々のコンテナ間では `127.0.0.1` で通信できません。ローカルサービスの 2 つのポートは外部に公開しないでください。
+
+[FunASR のサンプルの端末 A](https://github.com/modelscope/FunASR/tree/main/runtime/python/websocket#local-two-pass-example) の手順で 2 パス認識サーバーを起動します。`WS server started` が表示されたら、そのままにして別の端末を開きます。新しく作成したチャネル専用のキーを入力し、中継サービスを起動します。
+
+```bash
+python -m pip install "websockets>=15"
+read -rs -p 'Channel secret: ' FUNASR_RELAY_KEY && export FUNASR_RELAY_KEY
+python FunASR/runtime/python/websocket/new_api_realtime.py --channel-port 21095 --funasr-port 10095
+```
+
+## New API のチャネルを設定する
+
+| 項目 | 設定値 |
+| --- | --- |
+| タイプ | OpenAI |
+| ベース URL | `http://127.0.0.1:21095`（末尾に `/v1` は付けません） |
+| キー | 中継サービスの起動時に入力した `FUNASR_RELAY_KEY` |
+| モデル | `funasr-2pass` |
+
+テストユーザーのグループでチャネルを有効にし、モデルの料金を設定します。このモデルを利用できるテスト用トークンを発行します。チャネルのキーはクライアントに渡さないでください。
+
+## ゲートウェイ経由で確認する
+
+別の端末で **New API のユーザートークン** を入力します。ゲートウェイの既定ポートは 3000 です。異なる場合は最後のコマンドに `--gateway-port ポート番号` を追加します。チャットのテストではこの WebSocket 経路を確認できません。
+
+```bash
+ffmpeg -i FunASR/runtime/funasr_api/asr_example.wav -ac 1 -ar 24000 -c:a pcm_s16le demo-24k.wav
+read -rs -p 'New API user token: ' NEW_API_KEY && export NEW_API_KEY
+python FunASR/runtime/python/websocket/new_api_realtime.py --wav demo-24k.wav
+```
+
+字幕の一部が順に表示された後、「欢迎大家来体验达摩院推出的语音识别模型。」のように補正された文が表示されます。切断後にユーザー残高の減少分、トークンの消費量、リクエストログを照合してください。v1.0.0-rc.53 でのテストでは残高の減少分がログ上の使用量を上回ったため、隔離したテスト環境を使用してください。
+
+## 字幕を表示する
+
+- `item_id` ごとに `conversation.item.input_audio_transcription.delta` を連結します。`conversation.item.input_audio_transcription.completed` を受信したら該当区間の字幕を `transcript` に置き換えます。空文字列ならその区間の仮字幕を消します。
+- 1 回の録音に複数の区間が含まれる場合があります。`funasr.transcription.done` を受信する前に切断された場合は未完了として扱います。
+- 確定結果の `funasr.timestamp` は区間内の相対時刻（ミリ秒）です。話者の自動分離には対応していません。`funasr.spk_name` が `unknown` の区間が複数あっても、同じ話者とは限りません。
+- この例では接続ごとに最長 10 分の録音を 1 件処理します。24 kHz モノラルの PCM16LE を使い、入力間隔は 30 秒未満にしてください。

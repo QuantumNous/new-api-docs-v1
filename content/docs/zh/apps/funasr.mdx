@@ -1,0 +1,48 @@
+---
+title: FunASR 实时字幕
+description: 通过 New API 将音频流发往本地 FunASR，实时显示字幕并逐段校正。
+---
+
+用一段示例录音验证 `/v1/realtime?model=funasr-2pass`。客户端只持有 New API 令牌，网关负责鉴权并将音频转给本地 FunASR。这个示例只做语音转写，不支持对话或语音合成。
+
+## 启动本地服务
+
+准备 Python 3.11 或更高版本、FFmpeg 和一个带测试额度的 New API 实例。以下命令在同一目录和 Python 环境下的多个 Bash 终端执行。三个服务共用同一个回环网络，独立容器中的 `127.0.0.1` 无法互通。请勿将两个本地服务端口暴露到公网。
+
+按 [FunASR 示例的终端 A](https://github.com/modelscope/FunASR/tree/main/runtime/python/websocket#local-two-pass-example) 启动双遍识别服务，看到 `WS server started` 后保持运行。另开终端，输入一个单独生成的渠道密钥，启动转接服务。
+
+```bash
+python -m pip install "websockets>=15"
+read -rs -p 'Channel secret: ' FUNASR_RELAY_KEY && export FUNASR_RELAY_KEY
+python FunASR/runtime/python/websocket/new_api_realtime.py --channel-port 21095 --funasr-port 10095
+```
+
+## 配置 New API 渠道
+
+| 字段 | 设置 |
+| --- | --- |
+| 类型 | OpenAI |
+| 代理地址 | `http://127.0.0.1:21095`，末尾不要加 `/v1` |
+| 密钥 | 启动转接服务时输入的 `FUNASR_RELAY_KEY` |
+| 模型 | `funasr-2pass` |
+
+在测试用户所在分组启用渠道，为模型配置计价，并创建有权使用该模型的测试令牌。渠道密钥只给网关使用。
+
+## 通过网关验证
+
+在另一个终端输入 **New API 用户令牌**。网关端口默认为 3000，如有不同，在最后一条命令后加 `--gateway-port 端口号`。聊天测试无法验证这条 WebSocket 路由。
+
+```bash
+ffmpeg -i FunASR/runtime/funasr_api/asr_example.wav -ac 1 -ar 24000 -c:a pcm_s16le demo-24k.wav
+read -rs -p 'New API user token: ' NEW_API_KEY && export NEW_API_KEY
+python FunASR/runtime/python/websocket/new_api_realtime.py --wav demo-24k.wav
+```
+
+你会先看到字幕片段，随后看到校正后的整句，例如「欢迎大家来体验达摩院推出的语音识别模型。」。断开后核对用户余额、令牌额度和请求日志。使用 v1.0.0-rc.53 实测时，余额扣减大于日志用量，请使用隔离的测试环境。
+
+## 显示字幕
+
+- 按 `item_id` 拼接 `conversation.item.input_audio_transcription.delta`。收到 `conversation.item.input_audio_transcription.completed` 时，用 `transcript` 替换该段预览，空文本表示撤销该段。
+- 一段结束后可能还有下一段。收到 `funasr.transcription.done` 才表示整段录音处理完成。提前断开时标记为未完成。
+- 终稿中的 `funasr.timestamp` 是段内毫秒时间戳。示例不提供自动说话人分离，不能用 `funasr.spk_name` 的 `unknown` 判断两段来自同一个人。
+- 示例每个连接处理一段最长 10 分钟的录音，音频为 24 kHz 单声道 PCM16LE。输入间隔需小于 30 秒。
